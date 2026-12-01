@@ -88,6 +88,21 @@ function colorsFromRegions(regions: Region[]): PaintColorMap {
   return map;
 }
 
+/** regions 上の色もマップに戻してから再計算し、新シグネチャへ色を引き継ぐ */
+function recomputeKeepingColors(
+  functions: MathFunction[],
+  bounds: ViewBounds,
+  paintColors: PaintColorMap,
+  regions: Region[],
+): { regions: Region[]; paintColors: PaintColorMap } {
+  const baseColors = mergePaintColors(paintColors, colorsFromRegions(regions));
+  const nextRegions = recompute(functions, bounds, baseColors);
+  return {
+    regions: nextRegions,
+    paintColors: mergePaintColors(baseColors, colorsFromRegions(nextRegions)),
+  };
+}
+
 function snapshotOf(state: State): Snapshot {
   return {
     functions: state.functions,
@@ -140,19 +155,31 @@ function reducer(state: State, action: Action): State {
         ...state.functions,
         createMathFunction(action.kind, state.functions.length),
       ];
+      const kept = recomputeKeepingColors(
+        nextFns,
+        state.bounds,
+        state.paintColors,
+        state.regions,
+      );
       return withHistory(state, {
         ...state,
         functions: nextFns,
-        regions: recompute(nextFns, state.bounds, state.paintColors),
+        ...kept,
       });
     }
 
     case 'REMOVE_FUNCTION': {
       const nextFns = state.functions.filter((f) => f.id !== action.id);
+      const kept = recomputeKeepingColors(
+        nextFns,
+        state.bounds,
+        state.paintColors,
+        state.regions,
+      );
       return withHistory(state, {
         ...state,
         functions: nextFns,
-        regions: recompute(nextFns, state.bounds, state.paintColors),
+        ...kept,
       });
     }
 
@@ -171,13 +198,16 @@ function reducer(state: State, action: Action): State {
         }
         return { ...f, params };
       });
-      return {
-        ...state,
-        functions: nextFns,
-        regions: action.deferRegions
-          ? state.regions
-          : recompute(nextFns, state.bounds, state.paintColors),
-      };
+      if (action.deferRegions) {
+        return { ...state, functions: nextFns };
+      }
+      const kept = recomputeKeepingColors(
+        nextFns,
+        state.bounds,
+        state.paintColors,
+        state.regions,
+      );
+      return { ...state, functions: nextFns, ...kept };
     }
 
     case 'UPDATE_COEFFS': {
@@ -190,23 +220,32 @@ function reducer(state: State, action: Action): State {
             }
           : f,
       );
-      return {
-        ...state,
-        functions: nextFns,
-        regions: action.deferRegions
-          ? state.regions
-          : recompute(nextFns, state.bounds, state.paintColors),
-      };
+      if (action.deferRegions) {
+        return { ...state, functions: nextFns };
+      }
+      const kept = recomputeKeepingColors(
+        nextFns,
+        state.bounds,
+        state.paintColors,
+        state.regions,
+      );
+      return { ...state, functions: nextFns, ...kept };
     }
 
     case 'UPDATE_EXPRESSION': {
       const nextFns = state.functions.map((f) =>
         f.id === action.id ? { ...f, expression: action.expression } : f,
       );
+      const kept = recomputeKeepingColors(
+        nextFns,
+        state.bounds,
+        state.paintColors,
+        state.regions,
+      );
       return withHistory(state, {
         ...state,
         functions: nextFns,
-        regions: recompute(nextFns, state.bounds, state.paintColors),
+        ...kept,
       });
     }
 
@@ -224,13 +263,16 @@ function reducer(state: State, action: Action): State {
       const visibilityChanged =
         action.visible != null &&
         state.functions.some((f) => f.id === action.id && f.visible !== action.visible);
-      return {
-        ...state,
-        functions: nextFns,
-        regions: visibilityChanged
-          ? recompute(nextFns, state.bounds, state.paintColors)
-          : state.regions,
-      };
+      if (!visibilityChanged) {
+        return { ...state, functions: nextFns };
+      }
+      const kept = recomputeKeepingColors(
+        nextFns,
+        state.bounds,
+        state.paintColors,
+        state.regions,
+      );
+      return { ...state, functions: nextFns, ...kept };
     }
 
     case 'PAINT': {
@@ -303,12 +345,18 @@ function reducer(state: State, action: Action): State {
       ) {
         return state;
       }
+      const kept = recomputeKeepingColors(
+        state.functions,
+        nextBounds,
+        state.paintColors,
+        state.regions,
+      );
       return {
         ...state,
         canvasWidth: action.width,
         canvasHeight: action.height,
         bounds: nextBounds,
-        regions: recompute(state.functions, nextBounds, state.paintColors),
+        ...kept,
       };
     }
 
@@ -316,20 +364,27 @@ function reducer(state: State, action: Action): State {
       if (boundsEqual(action.bounds, state.bounds) && !action.recompute) {
         return state;
       }
-      return {
-        ...state,
-        bounds: action.bounds,
-        regions: action.recompute
-          ? recompute(state.functions, action.bounds, state.paintColors)
-          : state.regions,
-      };
+      if (!action.recompute) {
+        return { ...state, bounds: action.bounds };
+      }
+      const kept = recomputeKeepingColors(
+        state.functions,
+        action.bounds,
+        state.paintColors,
+        state.regions,
+      );
+      return { ...state, bounds: action.bounds, ...kept };
     }
 
-    case 'RECOMPUTE_REGIONS':
-      return {
-        ...state,
-        regions: recompute(state.functions, state.bounds, state.paintColors),
-      };
+    case 'RECOMPUTE_REGIONS': {
+      const kept = recomputeKeepingColors(
+        state.functions,
+        state.bounds,
+        state.paintColors,
+        state.regions,
+      );
+      return { ...state, ...kept };
+    }
 
     case 'TOGGLE_GRID':
       return { ...state, showGrid: !state.showGrid };
@@ -348,16 +403,20 @@ function reducer(state: State, action: Action): State {
               state.canvasHeight,
             )
           : project.bounds;
+      const regions = recompute(project.functions, bounds, project.paintColors);
       return withHistory(state, {
         ...state,
         functions: project.functions,
-        paintColors: project.paintColors,
+        paintColors: mergePaintColors(
+          project.paintColors,
+          colorsFromRegions(regions),
+        ),
         bounds,
         baseBounds: project.bounds,
         showGrid: project.showGrid,
         showAxes: project.showAxes,
         showLabels: project.showLabels,
-        regions: recompute(project.functions, bounds, project.paintColors),
+        regions,
       });
     }
 

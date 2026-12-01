@@ -558,8 +558,22 @@ textarea {
   max-height: 70vh;
 }
 
+.modal-sheet--add-fn {
+  max-height: min(42vh, 360px);
+  padding-top: 10px;
+  padding-bottom: 16px;
+}
+
 .modal-sheet--bottom {
   margin-top: auto;
+}
+
+.kind-list--add-fn {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .modal-title {
@@ -1184,6 +1198,11 @@ textarea {
     display: flex;
     flex-direction: column;
     padding-bottom: 12px;
+  }
+
+  /* PC side panel: keep full height even for add-function sheet */
+  .modal-sheet--panel.modal-sheet--add-fn {
+    max-height: 100%;
   }
 
   .modal-sheet--panel .kind-list,

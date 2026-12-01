@@ -78,7 +78,7 @@ export function FunctionPanel({
           }
         >
           <div
-            className="modal-sheet modal-sheet--bottom modal-sheet--panel"
+            className="modal-sheet modal-sheet--bottom modal-sheet--panel modal-sheet--add-fn"
             role="dialog"
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
@@ -86,7 +86,7 @@ export function FunctionPanel({
           >
             <div className="sheet-handle" />
             <h2 className="modal-title">{t('addFunction')}</h2>
-            <div className="kind-list">
+            <div className="kind-list kind-list--add-fn">
               {FUNCTION_KIND_ORDER.map((kind) => (
                 <button
                   key={kind}
